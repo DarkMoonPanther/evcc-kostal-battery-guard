@@ -1,4 +1,4 @@
-"""Single executable for Battery Control Guard 0.8.0-beta.
+"""Single executable for Battery Control Guard 0.8.1-beta.
 
 Default is offline/read-only. No start or write unless BOTH config armed=true
 and explicit --run AND old writer stopped. The service itself is not installed.

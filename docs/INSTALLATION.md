@@ -1,4 +1,6 @@
-# Installation — v0.8.0-beta (new hosts only)
+# Installation — v0.8.1-beta (new hosts only)
+
+Existing 0.8.0-beta installations: see [patch upgrade instructions](UPGRADE-v0.8.1-beta.md).
 
 **This beta can issue live inverter commands. A fast-charge pre-arm and dynamic register-1040 control with logged release have been physically verified on one G3 setup, but not on your hardware.** Positive intelligent plan-based battery energy release remains unvalidated with the unified beta. A qualified operator must validate all inverter and failure-recovery conditions before enabling control.
 

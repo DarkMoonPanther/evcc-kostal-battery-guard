@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Battery Control Guard v0.8.0-beta recovery forecast (EVCC GET only).
+"""Battery Control Guard v0.8.1-beta recovery forecast (EVCC GET only).
 
 Safety: forecasts do not grant permission; only the intelligent controller can
 request the existing guard's bounded battery permission. No Modbus or EVCC POST.
@@ -231,7 +231,7 @@ def evaluate(state: dict, home: dict[int, float], now: datetime | None = None, *
     reference_extra = max(0.0, (trough_pct - FLOOR_REFERENCE_PCT) / 100 * capacity)
     eligible = recovery_at is not None and reference_extra >= 0.55
     return {
-        "schema": 3, "version": "0.8.0-beta", "mode": "observe_only", "eligibleForControl": False,
+        "schema": 3, "version": "0.8.1-beta", "mode": "observe_only", "eligibleForControl": False,
         "asOf": now.isoformat(), "targetDate": target.isoformat(), "nightAnchor": anchor.isoformat(),
         "forecastStart": datetime.fromtimestamp(start, TZ).isoformat(), "horizonEnd": end_dt.isoformat(),
         "basis": "EVCC solar timeseries + median of 5 complete 20:00-24:00+1day home windows",
@@ -293,7 +293,7 @@ def main():
     archive.mkdir(parents=True, exist_ok=True)
     with (archive / (anchor.isoformat() + ".jsonl")).open("a", encoding="utf-8") as f:
         f.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print("Recovery v0.8.0-beta READ ONLY:", result["asOf"], "recovery", result["forecast"]["recoveryAt"],
+    print("Recovery v0.8.1-beta READ ONLY:", result["asOf"], "recovery", result["forecast"]["recoveryAt"],
           "troughSoC", result["forecast"]["projectedTroughSocPct"], flush=True)
 
 

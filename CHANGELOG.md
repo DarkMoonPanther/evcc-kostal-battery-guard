@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — integrated optional Home Assistant UI (12 November 2026)
+## 0.8.1-beta — patch and optional Home Assistant UI
+
+- Verify bounded restrictive KOSTAL 1040 readback with a second read (at most max of normal tolerance and min of 150 W / 2% of request); never relax upper tolerance.
+- Temporary meter imbalance revokes permission, pauses an existing planned budget, debits uncertain time conservatively at up to 20 kW and requires 60 s stable measurements plus the existing forecast/SoC/plan conditions before resuming the same budget.
+- Handle tiny negative go-e/EVCC power offsets down to -100 W as zero, including phase-switch transitions; no positive budget from an idle offset.
+- Preserve immutable migrated zero-kWh ledgers and existing positive allocations; allow allocation once for an ordinary non-migrated zero allocation. Accept v0.8.0-beta migration acknowledgements without rewriting state.
+- Retain both legacy-service startup checks and public default state path. HA status export accepts 0.8.0-beta and 0.8.1-beta during the update.
+- Integrated optional Home Assistant UI (previously unreleased):
 
 - Extract the existing Battery Guard visual sheet from the private EV-charging dashboard into a configurable `custom:battery-control-guard-card`.
 - Include real vs preview permission, forecast recovery, battery history, operating status and reason codes.

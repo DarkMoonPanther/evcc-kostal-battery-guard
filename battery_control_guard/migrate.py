@@ -31,7 +31,7 @@ def validate_marker(state_dir):
     path=Path(state_dir)/MARKER
     try:v=json.loads(path.read_text())
     except (OSError,ValueError):raise RuntimeError("Migration acknowledgement missing")
-    if v.get("schema")!=1 or v.get("version")!=__version__:
+    if v.get("schema")!=1 or v.get("version") not in (__version__, "0.8.0-beta"):
         raise RuntimeError("Migration acknowledgement incompatible")
     if v.get("strategy") not in ("fresh","migrated"):
         raise RuntimeError("Migration strategy is invalid")

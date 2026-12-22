@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Battery Control Guard v0.8.0-beta: optional intelligent energy management.
+"""Battery Control Guard v0.8.1-beta: optional intelligent energy management.
 
 No Modbus access and NO EVCC write commands. Only already-active EVCC
 charging may receive a bounded, short-lived storage discharge budget.
@@ -7,7 +7,7 @@ charging may receive a bounded, short-lived storage discharge budget.
 from __future__ import annotations
 import json,math,os,signal,threading,time,urllib.request,urllib.error
 from datetime import datetime,timezone,timedelta
-from . import recovery, decision, public
+from . import recovery, decision, public, migrate
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -89,6 +89,16 @@ def read_effective_floor(state):
     return max(requested,evcc_min,kostal_min)
 
 
+class TransientMeterImbalance(ValueError):
+    """Only the specific EVCC power-balance inconsistency is recoverable."""
+
+
+# Conservative upper bound already imposed on validated battery power by
+# quality(): missing samples are counted as possible 20kW battery discharge.
+UNCERTAIN_BATTERY_DISCHARGE_W = 20000.0
+MEASUREMENT_RECOVERY_STABLE_S = 60.0
+
+
 def num(x,lo,hi):
     if type(x) not in (float,int) or not math.isfinite(x) or not lo<=x<=hi:
         raise ValueError("invalid numeric metric "+repr(x))
@@ -109,16 +119,18 @@ def quality(state):
     house=num(state["homePower"],-2000,30000)
     battery=num(state["battery"]["power"],-20000,20000)
     raw_car=lp.get("chargePower",0)
-    # EVCC/go-e can report a slight negative idle offset before charging.
-    # Never hide negative values while the charger actually charges.
-    if (lp.get("charging") is not True and type(raw_car) in (int,float)
+    # EVCC/go-e sometimes reports -8/-14W during phase switching while
+    # charging=True still lingers. Treat only the tiny negative offset as 0W;
+    # never turn it into an active battery budget (requires >=500W).
+    if (type(raw_car) in (int,float)
             and math.isfinite(raw_car) and -100<=raw_car<0):
         car=0.0
     else:
         car=num(raw_car,0,30000)
     grid=num(state["grid"]["power"],-20000,20000)
     pv=sum(num(v["power"],0,30000) for v in state["pv"])
-    if abs(grid+pv+battery-car-house)>500:raise ValueError("EVCC meter imbalance")
+    if abs(grid+pv+battery-car-house)>500:
+        raise TransientMeterImbalance("EVCC meter imbalance")
     devices=state["battery"].get("devices") or []
     if len(devices)!=1:raise ValueError("battery ambiguity")
     if num(devices[0].get("minSoc"),0,100)>30:raise ValueError("EVCC minSoC too high for 8..30 slider")
@@ -129,7 +141,7 @@ def forecast(state,capacity,floor):
     at=datetime.fromisoformat(report["asOf"])
     age=(datetime.now(timezone.utc)-at.astimezone(timezone.utc)).total_seconds()
     if age<0 or age>MAX_FORECAST_AGE_S:raise ValueError("FORECAST_STALE")
-    if report.get("schema")!=3 or report.get("version")!="0.8.0-beta":
+    if report.get("schema")!=3 or report.get("version")!="0.8.1-beta":
         raise ValueError("FORECAST_SCHEMA_MISMATCH")
     if report.get("mode")!="observe_only" or report.get("eligibleForControl") is not False:
         raise ValueError("FORECAST_OWNERSHIP_INVALID")
@@ -226,7 +238,7 @@ def eligible_plan(state,floor):
             and type(lp.get("effectivePlanId")) is int and lp["effectivePlanId"]>0
             and isinstance(lp.get("effectivePlanTime"),str)
             and lp.get("effectivePlanTime")
-            and num(lp.get("chargePower",0),0,30000)>=500
+            and car>=500
             and not lp.get("vehicleClimaterActive")
             and not lp.get("minSocNotReached")
             and not lp.get("smartCostActive")
@@ -315,7 +327,7 @@ def plan_step(session,lp,soc,cap,home,battery,car,pv,grid,floor):
                         forecastRemainingKwh=round(left,4))
                 if remaining<0.15:
                     event("exhausted","FORECAST_SAFE_BUDGET_TOO_SMALL")
-                elif phase in ("paused_forecast","paused_priority"):
+                elif phase in ("paused_forecast","paused_priority","paused_measurement"):
                     # A forecast pause may resume only after a NEW model.
                     # Any 30s unstable segment resets the debounce timer.
                     updated=now-age
@@ -325,10 +337,17 @@ def plan_step(session,lp,soc,cap,home,battery,car,pv,grid,floor):
                         event("paused_forecast","WAITING_NEW_FORECAST")
                     else:
                         since=session.setdefault("validSince",now)
-                        if now-since>=30:
+                        stable_for=(MEASUREMENT_RECOVERY_STABLE_S
+                            if phase=="paused_measurement" else 30.0)
+                        if now-since>=stable_for:
                             session.pop("validSince",None)
                             session.pop("pausedAt",None)
-                            event("battery","VALID_FORECAST_STABLE_30S")
+                            if phase=="paused_measurement":
+                                log("PLAN_MEASUREMENT_RECOVERED",
+                                    spentKwh=round(session["spentKwh"],4),
+                                    remainingKwh=round(remaining,4),
+                                    stableSeconds=round(now-since,1))
+                            event("battery","VALID_FORECAST_AND_MEASUREMENTS_STABLE")
                 else:
                     event("battery","VALID_FORECAST")
             except (OSError,ValueError,KeyError,TypeError,IndexError) as e:
@@ -341,6 +360,44 @@ def plan_step(session,lp,soc,cap,home,battery,car,pv,grid,floor):
               remainingKwh=round(max(0,session["allowedTotalKwh"]-session["spentKwh"]),3),
               spentKwh=round(session["spentKwh"],4),batterySoc=soc)
     return session
+
+
+def pause_plan_for_meter_imbalance(session, now):
+    """Fail closed now, preserve the *same* allocation, debit unverifiable time.
+
+    Do not infer car energy from incoherent data. Debit the entire invalid
+    interval at 20 kW, the validated maximum battery power in quality().
+    A long gap can therefore exhaust the existing budget, never increase it.
+    The caller must withdraw the short-lived Modbus permission first.
+    """
+    old_phase = session.get("phase")
+    last = num(session["lastSample"],0,now)
+    dt=max(0.0, now-last)
+    cap=num(session.get("allowedTotalKwh",session["budgetKwh"]),0,100)
+    spent=num(session["spentKwh"],0,100)
+    if spent>cap+1e-6:
+        raise ValueError("night budget accounting invalid: spent exceeds allocation")
+    prior_uncertain=num(session.get("uncertainDebitedKwh",0.0),0,100)
+    debit=min(max(0.0,cap-spent),UNCERTAIN_BATTERY_DISCHARGE_W*dt/3600000)
+    session["spentKwh"]=spent+debit
+    session["uncertainDebitedKwh"]=round(prior_uncertain+debit,6)
+    session["lastSample"]=now
+    session.pop("validSince",None)
+    if session["spentKwh"]>=cap-1e-6:
+        session["phase"]="exhausted"
+        session["reason"]="UNCERTAIN_METER_PERIOD_EXHAUSTED_BUDGET"
+    else:
+        session["phase"]="paused_measurement"
+        session["reason"]="EVCC_METER_IMBALANCE"
+        if old_phase!="paused_measurement":
+            session["pausedAt"]=now
+    write_state(session)
+    if old_phase!=session["phase"]:
+        log("PLAN_MEASUREMENT_PAUSED",old=old_phase,phase=session["phase"],
+            spentKwh=round(session["spentKwh"],4),
+            uncertainDebitedKwh=round(session["uncertainDebitedKwh"],4),
+            allowedTotalKwh=round(cap,4))
+    return debit
 
 
 def restore(session,why):
@@ -392,11 +449,17 @@ def allocate_night_budget(proposal):
         row=json.loads(path.read_text())
         if row.get("date")!=key:
             raise ValueError("NIGHT_LEDGER_DATE_INVALID")
-        # A ledger record is immutable, including migrated 0 kWh entries.
-        # Rewriting it would violate the migration SHA256 manifest and make
-        # the next startup fail; no second night allocation is issued.
-        num(row["allocatedKwh"],0,100)
-        return None
+        # An already-issued allocation is never renewed during this night,
+        # irrespective of whether it was spent or the controller restarted.
+        used=num(row["allocatedKwh"],0,100)
+        if used>0:
+            return None
+        # Never rewrite a zero allocation included in the immutable migration manifest.
+        marker=LEDGER_DIR.parent/migrate.MARKER
+        if marker.exists():
+            meta=migrate.validate_marker(LEDGER_DIR.parent)
+            if path.name in meta.get("originalLedgerSHA256",{}):
+                return None
     granted=num(proposal["budgetKwh"],0,100)
     if granted<MIN_START_BUDGET_KWH:
         return None
@@ -485,13 +548,14 @@ def publish_status(state,floor,session,problem=None):
         reason={
             "paused_forecast":"FORECAST_PAUSED",
             "paused_priority":"PRIORITY_PAUSED",
+            "paused_measurement":"MEASUREMENT_PAUSED",
             "locked":"SESSION_LOCKED",
             "exhausted":"BUDGET_EXHAUSTED"
         }.get(session.get("phase"),reason)
     if actual.get("reason") and not permitted:
         last_model_error=last_model_error or str(actual.get("reason"))[:180]
     record={
-      "schema":1,"version":"0.8.0-beta","generatedAt":datetime.now(TZ).isoformat(),
+      "schema":1,"version":"0.8.1-beta","generatedAt":datetime.now(TZ).isoformat(),
       "validUntil":datetime.fromtimestamp(now+40,TZ).isoformat(),
       "permissionActive":permitted,
       "permissionSource":actual.get("source") if permitted else None,
@@ -636,8 +700,23 @@ def run_once():
         except Exception as e:
             problem=e
             log("CONTROL_ERROR",reason=str(e))
+            # Revoke permission before any attempt to preserve a budget.
             setstatus("grid",False,reason=str(e))
-            if session:
+            if (type(e) is TransientMeterImbalance and session
+                    and session.get("source")=="plan"
+                    and session.get("phase") in ("battery","paused_measurement")):
+                try:
+                    pause_plan_for_meter_imbalance(session,start)
+                except Exception as debit_error:
+                    log("PLAN_MEASUREMENT_PAUSE_FAILED",reason=str(debit_error))
+                    session["phase"]="locked"
+                    session["reason"]="CONTROL_ERROR"
+                    try:
+                        restore(session,"CONTROL_ERROR")
+                        session=None
+                    except Exception:
+                        pass
+            elif session:
                 session["phase"]="locked"
                 session["reason"]="CONTROL_ERROR"
                 try:

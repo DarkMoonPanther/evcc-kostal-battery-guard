@@ -1,5 +1,5 @@
 [Unit]
-Description=EVCC KOSTAL Battery Control Guard 0.8.0-beta
+Description=EVCC KOSTAL Battery Control Guard 0.8.1-beta
 Wants=network-online.target evcc.service
 After=network-online.target evcc.service
 # Deliberately does not stop the legacy service. The new service refuses to

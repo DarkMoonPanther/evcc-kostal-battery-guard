@@ -31,7 +31,7 @@ from typing import Any
 from .predictive_observer import PredictiveObserver
 from . import decision
 
-VERSION = "0.8.0-beta"
+VERSION = "0.8.1-beta"
 REG_BYTE_ORDER = 5
 REG_MAX_DISCHARGE = 1040
 REG_MIN_SOC = 1042
@@ -232,7 +232,31 @@ class Kostal:
             raise ValueError(f"refusing out-of-range power limit {value:.1f} W")
         self.bus.write_multiple(address, self.encode_float(value))
         readback = self.read_float(address)
-        if abs(readback - value) > self.cfg.readback_tolerance_w:
+        # KOSTAL 1040 is a MAXIMUM DISCHARGE limit, not a power setpoint.
+        # A bounded, verified lower return is restrictive, not an exceedance.
+        # Local policy (NOT a KOSTAL guarantee): at most 2%, capped at 150 W.
+        # The original upper tolerance (50 W) remains strictly unchanged.
+        tolerance = self.cfg.readback_tolerance_w
+        if address == REG_MAX_DISCHARGE and value > 0:
+            lower_tolerance = max(tolerance, min(150.0, value * 0.02))
+            if 0 <= readback <= value + tolerance:
+                if readback >= value - tolerance:
+                    return readback
+                if readback >= value - lower_tolerance:
+                    # A second independent read prevents accepting a one-off
+                    # corrupted Modbus reply as inverter-confirmed clamping.
+                    second = self.read_float(address)
+                    if (not 0 <= second <= value + tolerance
+                            or second < value - lower_tolerance):
+                        raise ModbusError(
+                            f"1040 restrictive confirmation failed: requested={value:.1f} "
+                            f"first={readback:.1f} second={second:.1f}"
+                        )
+                    log(f"1040 restrictive readback accepted after confirmation: "
+                        f"requested={value:.1f} first={readback:.1f} "
+                        f"confirmed={second:.1f} maxLowerTolerance={lower_tolerance:.1f}W", "WARN")
+                    return second
+        if abs(readback - value) > tolerance:
             raise ModbusError(
                 f"write verification failed at {address}: requested={value:.1f} read={readback:.1f}"
             )

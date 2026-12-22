@@ -49,6 +49,19 @@ class NightBudgetMigration(unittest.TestCase):
             p.write_text(json.dumps(raw))
             with self.assertRaisesRegex(RuntimeError,"modified or missing"):
                 migrate.validate_marker(target)
+    def test_v080_marker_remains_valid_without_rewrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old,_=self.make_old(tmp,allocation=0)
+            target=Path(tmp)/"new"
+            migrate.prepare(target,old)
+            marker=target/migrate.MARKER
+            obj=json.loads(marker.read_text()); obj["version"]="0.8.0-beta"
+            marker.write_text(json.dumps(obj)); before=marker.read_bytes()
+            self.assertEqual(migrate.validate_marker(target)["version"],"0.8.0-beta")
+            with patch.object(intelligent,"LEDGER_DIR",target/migrate.LEDGER), patch.object(intelligent,"nightly_key",return_value="2026-11-07"):
+                self.assertIsNone(intelligent.allocate_night_budget({"source":"plan","budgetKwh":5.0}))
+            self.assertEqual(marker.read_bytes(),before)
+
     def test_bad_legacy_budget_rejected_before_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             old,p=self.make_old(tmp,allocation=-1)

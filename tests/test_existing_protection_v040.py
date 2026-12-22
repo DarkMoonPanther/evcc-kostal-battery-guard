@@ -35,7 +35,7 @@ def incoherent():
 
 class CoherenceTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(mod.VERSION, "0.8.0-beta")
+        self.assertEqual(mod.VERSION, "0.8.1-beta")
 
     def test_normal_coherent_does_not_refetch_or_wait(self):
         state = coherent()

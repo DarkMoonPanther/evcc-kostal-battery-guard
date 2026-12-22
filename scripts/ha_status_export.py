@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Copy only validated, recent v0.8.0 status into existing HA UI JSON paths.
+"""Copy only validated, recent v0.8.x status into existing HA UI JSON paths.
 
 Runs as admin through user systemd; cannot control EVCC, KOSTAL, or root guard.
-If v0.8.0 is inactive or its data are stale, it does not publish.
+If v0.8.x is inactive or its data are stale, it does not publish.
 """
 from datetime import datetime,timezone
 from pathlib import Path
@@ -35,7 +35,7 @@ def validated(name,schema,now):
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing/symlink public "+name)
     with path.open(encoding="utf-8") as f:obj=json.load(f)
-    if obj.get("schema")!=schema or obj.get("version")!="0.8.0-beta":
+    if obj.get("schema")!=schema or obj.get("version") not in ("0.8.0-beta", "0.8.1-beta"):
         raise ValueError("schema/version mismatch "+name)
     if schema==1:
         stamp=parse_time(obj["generatedAt"])
@@ -85,6 +85,6 @@ def main():
             count+=1
         except (ValueError,OSError,KeyError,TypeError,RuntimeError) as e:
             print("SKIP",src,type(e).__name__,str(e)[:100],flush=True)
-    print("HA v0.8.0 exports",count,flush=True)
+    print("HA v0.8.x exports",count,flush=True)
 
 if __name__=="__main__":main()

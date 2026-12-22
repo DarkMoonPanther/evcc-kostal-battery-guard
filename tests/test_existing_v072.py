@@ -57,7 +57,7 @@ class ForecastIdentityTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a=lp()
             tomorrow=(datetime.now(TZ).date()+timedelta(days=1) if datetime.now(TZ).hour>=16 else datetime.now(TZ).date())
-            data={"schema":3,"version":"0.8.0-beta","mode":"observe_only","eligibleForControl":False,
+            data={"schema":3,"version":"0.8.1-beta","mode":"observe_only","eligibleForControl":False,
                   "asOf":datetime.now(timezone.utc).isoformat(),
                   "targetDate":tomorrow.isoformat(),"batterySocPct":47,
                   "capacityKwh":20.0,"forecast":{
@@ -142,6 +142,8 @@ class ControllerSessionTest(unittest.TestCase):
             "pv":[{"power":0}],"grid":{"power":0},"loadpoints":[l]}
         self.assertEqual(ctrl.quality(state)[6],0)
         l["charging"]=True
+        self.assertEqual(ctrl.quality(state)[6],0)
+        l["chargePower"]=-101
         with self.assertRaisesRegex(ValueError,"invalid numeric metric"):
             ctrl.quality(state)
     def test_nightly_ledger_single_allocation(self):
@@ -157,7 +159,7 @@ class NoAdditionalMarginTest(unittest.TestCase):
     def report_state(self, temp_path):
         local=datetime.now(TZ)
         target=(local.date()+timedelta(days=1) if local.hour>=16 else local.date())
-        report={"schema":3,"version":"0.8.0-beta","mode":"observe_only",
+        report={"schema":3,"version":"0.8.1-beta","mode":"observe_only",
             "eligibleForControl":False,"asOf":datetime.now(timezone.utc).isoformat(),
             "targetDate":target.isoformat(),"capacityKwh":20.0,"batterySocPct":42,
             "forecast":{

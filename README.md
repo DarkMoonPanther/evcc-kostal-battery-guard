@@ -1,6 +1,6 @@
 # EVCC KOSTAL Battery Control Guard
 
-**v0.8.0-beta — experimental, third-party community project; not affiliated with EVCC or KOSTAL.**
+**v0.8.1-beta — experimental, third-party community project; not affiliated with EVCC or KOSTAL.**
 
 One configurable Python application combines dynamic house-battery discharge protection and **optional** forecast-based battery budgeting while EVCC controls an electric vehicle. This package replaces the former v0.4.0 single-file architecture; that version remains accessible through the Git history and v0.4.0 tag.
 
@@ -88,7 +88,7 @@ Do not post private EVCC/KOSTAL logs, token files, state/budget ledger or real c
 
 - [Deutsch: Kurzanleitung](docs/KURZANLEITUNG-DE.md) · [Install](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Migration](docs/MIGRATION.md) · [Rollback](docs/ROLLBACK.md)
 - [Safety](docs/SAFETY.md) · [Compatibility](docs/COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)
-- [Optional Home Assistant export](docs/HOME-ASSISTANT.md) · [Beta release notes](docs/RELEASE-NOTES-v0.8.0-beta.md) · [Changelog](CHANGELOG.md)
+- [Optional Home Assistant export](docs/HOME-ASSISTANT.md) · [Beta release notes](docs/RELEASE-NOTES-v0.8.1-beta.md) · [Changelog](CHANGELOG.md)
 - [Anonymized field validation](docs/FIELD-VALIDATION.md) · [Detailed implementation changes](docs/IMPLEMENTATION-CHANGES.md)
 - [Security reporting](SECURITY.md)
 

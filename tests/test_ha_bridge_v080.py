@@ -25,9 +25,9 @@ class PublicExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(public,"PUBLIC_DIR",Path(tmp)):
                 self.assertTrue(public.publish("status-intelligent.json",
-                                               {"schema":1,"version":"0.8.0-beta"}))
+                                               {"schema":1,"version":"0.8.1-beta"}))
                 p=Path(tmp)/"status-intelligent.json"
-                self.assertEqual(json.loads(p.read_text())["version"],"0.8.0-beta")
+                self.assertEqual(json.loads(p.read_text())["version"],"0.8.1-beta")
                 self.assertTrue(bool(p.stat().st_mode & stat.S_IROTH))
                 self.assertEqual(list(Path(tmp).glob(".*tmp")),[])
     def test_secret_or_unapproved_name_refused(self):
@@ -60,13 +60,13 @@ class HABridgeTests(unittest.TestCase):
     def write(self,name,obj):
         (self.src/name).write_text(json.dumps(obj))
     def sample_status(self,**kw):
-        o={"schema":1,"version":"0.8.0-beta","generatedAt":nowiso(),
+        o={"schema":1,"version":"0.8.1-beta","generatedAt":nowiso(),
            "validUntil":nowiso(35),"permissionActive":False,
            "haReservePct":10,"reasonCode":"WAITING_FOR_EVCC_CHARGING"}
         o.update(kw)
         return o
     def sample_forecast(self,**kw):
-        o={"schema":3,"version":"0.8.0-beta","asOf":nowiso(),
+        o={"schema":3,"version":"0.8.1-beta","asOf":nowiso(),
            "mode":"observe_only","eligibleForControl":False,
            "forecast":{"recoveryAt":nowiso(20000)}}
         o.update(kw)
@@ -100,7 +100,7 @@ class HABridgeTests(unittest.TestCase):
     def test_fresh_observe_forecast_valid(self):
         self.write("forecast.json",self.sample_forecast())
         x=bridge.validated("forecast.json",3,time.time())
-        self.assertEqual(x["version"],"0.8.0-beta")
+        self.assertEqual(x["version"],"0.8.1-beta")
     def test_symlink_source_denied(self):
         p=self.src/"status-intelligent.json"
         outside=Path(self.tmp.name)/"elsewhere"
@@ -127,8 +127,8 @@ class HABridgeTests(unittest.TestCase):
         with patch.object(bridge.subprocess,"run") as sp:
             sp.return_value.returncode=0
             bridge.main()
-        self.assertEqual(json.loads((self.dst/"guard-v070-status.json").read_text())["version"],"0.8.0-beta")
-        self.assertEqual(json.loads((self.dst/"guard-recovery-v072.json").read_text())["version"],"0.8.0-beta")
+        self.assertEqual(json.loads((self.dst/"guard-v070-status.json").read_text())["version"],"0.8.1-beta")
+        self.assertEqual(json.loads((self.dst/"guard-recovery-v072.json").read_text())["version"],"0.8.1-beta")
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
